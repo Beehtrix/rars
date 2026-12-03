@@ -2325,6 +2325,52 @@ fn unsafe_names_are_rewritten_passed_over_or_refused_as_unrar_does() {
 }
 
 #[test]
+fn lists_each_dos_attribute_bit_in_its_own_column() {
+    use rars::rar15_40::{write_stored_archive, StoredEntry, WriterOptions};
+    let dir = scratch::case("unrars-dos-attribute-bits");
+    // Letter positions and the 7-wide right-aligned field as `unrar l` 7.20
+    // prints them for DOS/Windows hosts.
+    let cases = [
+        (0x00, "......."),
+        (0x01, "......R"),
+        (0x02, ".....H."),
+        (0x04, "....S.."),
+        (0x10, "...D..."),
+        (0x20, "..A...."),
+        (0x800, ".C....."),
+        (0x2000, "I......"),
+        (0x27, "..A.SHR"),
+        (0x7fff, "ICADSHR"),
+    ];
+    for style in ["l", "v"] {
+        for (file_attr, shown) in cases {
+            let entry = StoredEntry {
+                name: b"a.txt",
+                data: b"data",
+                file_time: 0,
+                file_attr,
+                host_os: 2,
+                password: None,
+                file_comment: None,
+            };
+            let name = format!("bits{file_attr:x}.rar");
+            fs::write(
+                dir.join(&name),
+                write_stored_archive(&[entry], WriterOptions::default()).unwrap(),
+            )
+            .unwrap();
+            let output = unrars(&dir, &[style, "-idc", &name]);
+            assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
+            let text = stdout(&output);
+            assert!(
+                text.contains(&format!("\n {shown:>10} {:>10} ", 4)),
+                "{style} {file_attr:#x}: {text}"
+            );
+        }
+    }
+}
+
+#[test]
 fn lists_attributes_by_the_host_that_wrote_them() {
     use rars::rar15_40::{write_stored_archive, StoredEntry, WriterOptions};
     let dir = scratch::case("unrars-attribute-hosts");
@@ -2332,7 +2378,7 @@ fn lists_attributes_by_the_host_that_wrote_them() {
     // letters, and prints `?` for a host it doesn't know.
     for (host, file_attr, shown) in [
         (5, 0o100640, "-rw-r-----"),
-        (2, 0x21, ".R..A"),
+        (2, 0x21, "..A...R"),
         (9, 0x21, "?"),
     ] {
         let entry = StoredEntry {
@@ -2354,7 +2400,7 @@ fn lists_attributes_by_the_host_that_wrote_them() {
         assert_eq!(output.status.code(), Some(0), "{}", stderr(&output));
         let text = stdout(&output);
         assert!(
-            text.contains(&format!("\n {shown:<10} {:>10}  ", 4)),
+            text.contains(&format!("\n {shown:>10} {:>10}  ", 4)),
             "host {host}: {text}"
         );
     }
